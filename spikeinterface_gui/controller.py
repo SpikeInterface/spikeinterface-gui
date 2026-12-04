@@ -1,3 +1,4 @@
+import functools
 import time
 from copy import deepcopy
 
@@ -33,7 +34,45 @@ _default_main_settings = dict(
         
 
 
+
+_NOT_LOADED = object()
+
+
+def _lazy_data(name):
+    """A Controller attribute holding extension data, read the first time a view uses it.
+
+    Per-spike arrays (amplitudes, depths, scalings) have one value per spike, so reading them at
+    start costs seconds on large sortings, while only a few views use them. Noise levels may still be
+    computing in the background when the Controller is built; only the trace views need them.
+    """
+    def getter(self):
+        value = self.__dict__.get("_" + name, _NOT_LOADED)
+        if value is _NOT_LOADED:
+            loader = self.__dict__.setdefault("_data_loaders", {}).pop(name, None)
+            value = loader() if loader is not None else None
+            self.__dict__["_" + name] = value
+        return value
+
+    def setter(self, value):
+        self.__dict__.setdefault("_data_loaders", {}).pop(name, None)
+        self.__dict__["_" + name] = value
+
+    return property(getter, setter)
+
+
+@functools.cache
+def _divergent_palette(num_entries):
+    """The glasbey palette for unit colors. Its inputs are fixed, so it is computed once per process."""
+    import glasbey
+    return tuple(glasbey.create_palette(num_entries, lightness_bounds=(30, 100), chroma_bounds=(30, 100), optimize_palette=False))
+
+
 class Controller():
+    spike_amplitudes = _lazy_data("spike_amplitudes")
+    amplitude_scalings = _lazy_data("amplitude_scalings")
+    spike_depths = _lazy_data("spike_depths")
+    noise_levels = _lazy_data("noise_levels")
+
     def __init__(
         self,
         analyzer=None,
@@ -110,6 +149,11 @@ class Controller():
         displayed_unit_properties = [v for v in displayed_unit_properties if v in self.units_table.columns]
         self.displayed_unit_properties = displayed_unit_properties
     
+    def _defer_data(self, name, loader):
+        """Read data with ``loader`` the first time ``self.<name>`` is used."""
+        self.__dict__.pop("_" + name, None)
+        self.__dict__.setdefault("_data_loaders", {})[name] = loader
+
     def set_analyzer_info(self, analyzer):
 
         self.analyzer = analyzer
@@ -161,7 +205,10 @@ class Controller():
         if ext is None and self.has_extension('recording'):
             print('Force compute "noise_levels" is needed')
             ext = analyzer.compute_one_extension('noise_levels')
-        self.noise_levels = np.asarray(ext.get_data()) if ext is not None else None
+        if ext is not None:
+            self._defer_data("noise_levels", lambda ext=ext: np.asarray(ext.get_data()))
+        else:
+            self.noise_levels = None
 
         if "quality_metrics" in self.skip_extensions:
             if self.verbose:
@@ -185,7 +232,7 @@ class Controller():
                 print('\tLoading spike_amplitudes')
             sa_ext = analyzer.get_extension('spike_amplitudes')
             if sa_ext is not None:
-                self.spike_amplitudes = sa_ext.get_data()
+                self._defer_data("spike_amplitudes", sa_ext.get_data)
             else:
                 self.spike_amplitudes = None
 
@@ -198,7 +245,7 @@ class Controller():
                 print('\tLoading amplitude_scalings')
             sa_ext = analyzer.get_extension('amplitude_scalings')
             if sa_ext is not None:
-                self.amplitude_scalings = sa_ext.get_data()
+                self._defer_data("amplitude_scalings", sa_ext.get_data)
             else:
                 self.amplitude_scalings = None
 
@@ -211,7 +258,7 @@ class Controller():
                 print('\tLoading spike_locations')
             sl_ext = analyzer.get_extension('spike_locations')
             if sl_ext is not None:
-                self.spike_depths = sl_ext.get_data()["y"]
+                self._defer_data("spike_depths", lambda: sl_ext.get_data()["y"])
             else:
                 self.spike_depths = None
 
@@ -323,23 +370,28 @@ class Controller():
         # make internal spike vector
         unit_ids = self.analyzer.unit_ids
         num_seg = self.analyzer.get_num_segments()
-        self.num_spikes = self.analyzer.sorting.count_num_spikes_per_unit(outputs="dict")
+        # bincount on the cached spike vector: count_num_spikes_per_unit sorts every spike (np.unique)
+        spike_counts = np.bincount(self.analyzer.sorting.to_spike_vector()["unit_index"], minlength=len(unit_ids))
+        self.num_spikes = dict(zip(unit_ids, spike_counts.tolist()))
 
+        spike_vector = self.analyzer.sorting.to_spike_vector()
+        aligned_dtype = np.dtype(minimum_spike_dtype, align=True)
         if self.analyzer._lazy:
             # If the analyzer is lazy, avoid materializing the full spike vector, which can be very large.
-            self.spikes = self.analyzer.sorting.to_spike_vector()
+            self.spikes = spike_vector
+        elif spike_vector.dtype == aligned_dtype and spike_vector.flags.c_contiguous:
+            # The views only read the spikes, and this layout is already aligned: share it, don't copy.
+            self.spikes = spike_vector
         else:
-            # In this case we make a copy with align=True, which is required for np.searchsorted
-            # (and therefore trace views) to be fast.
-            spike_vector = self.analyzer.sorting.to_spike_vector()
-            self.spikes = np.zeros(spike_vector.size, dtype=np.dtype(minimum_spike_dtype, align=True))
+            # np.searchsorted (and therefore the trace views) needs an aligned dtype to be fast.
+            self.spikes = np.zeros(spike_vector.size, dtype=aligned_dtype)
             self.spikes['sample_index'] = spike_vector['sample_index']
             self.spikes['unit_index'] = spike_vector['unit_index']
             self.spikes['segment_index'] = spike_vector['segment_index']
 
         # bounded by max_spikes_per_unit * num_units, so safe to materialize even in lazy mode
         self.random_spikes_indices = np.asarray(self.analyzer.get_extension("random_spikes").get_data())
-        self._random_spikes_set = set(int(i) for i in self.random_spikes_indices)
+        self._random_spikes_set = set(self.random_spikes_indices.tolist())
 
         self._ext_channel_inds = np.array([self._main_channels[unit_id] for unit_id in self.unit_ids])
 
@@ -620,7 +672,6 @@ class Controller():
         return txt
 
     def get_divergent_unit_colors(self, num_entries=20):
-        import glasbey
         import matplotlib.colors as mcolors
 
         # self.unit_positions is the 2D unit locations, already stacked for both
@@ -631,7 +682,7 @@ class Controller():
 
         # now assign interleaved colors sequentially to the spatially sorted units
         colors = {}
-        color_array = glasbey.create_palette(num_entries, lightness_bounds=(30, 100), chroma_bounds=(30, 100), optimize_palette=False)
+        color_array = _divergent_palette(num_entries)
         for i, unit_ind in enumerate(sorted_inds):
             unit_id = self.unit_ids[unit_ind]
             colors[unit_id] = mcolors.to_rgba(color_array[i % num_entries])
