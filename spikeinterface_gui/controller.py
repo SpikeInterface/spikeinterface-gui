@@ -1,5 +1,7 @@
 import functools
+import threading
 import time
+import weakref
 from copy import deepcopy
 
 import numpy as np
@@ -58,6 +60,32 @@ def _lazy_data(name):
         self.__dict__["_" + name] = value
 
     return property(getter, setter)
+
+
+_spike_indices_cache = {}  # id(spike vector) -> (weak reference to it, unit_ids, indices)
+_spike_indices_lock = threading.Lock()
+
+
+def spike_indices_by_segment(spikes, unit_ids, num_segments):
+    """Absolute spike indices of every unit, per segment: ``{segment_index: {unit_id: indices}}``.
+
+    The result is kept for as long as ``spikes`` (a sorted spike vector) is alive, so every Controller
+    built on the same analyzer shares one copy, and a loader can call this ahead of time, while it is
+    still reading other files, to take it off the Controller's start-up.
+    """
+    with _spike_indices_lock:
+        cached = _spike_indices_cache.get(id(spikes))
+        if cached is not None and cached[0]() is spikes and np.array_equal(cached[1], unit_ids) and len(cached[2]) == num_segments:
+            return cached[2]
+        limits = np.searchsorted(spikes["segment_index"], np.arange(num_segments + 1))
+        segments = [spikes[limits[i]:limits[i + 1]] for i in range(num_segments)]
+        indices = spike_vector_to_indices(segments, unit_ids, absolute_index=True)
+        try:
+            reference = weakref.ref(spikes, lambda _ref, key=id(spikes): _spike_indices_cache.pop(key, None))
+        except TypeError:  # not weak-referenceable: don't cache
+            return indices
+        _spike_indices_cache[id(spikes)] = (reference, np.asarray(unit_ids).copy(), indices)
+        return indices
 
 
 @functools.cache
@@ -510,14 +538,21 @@ class Controller():
             spike_vector2.append(self.spikes[seg_slice])
         self.final_spike_samples = [segment_spike_vector[-1][0] for segment_spike_vector in spike_vector2]
         # this is dict of list because per segment spike_indices[segment_index][unit_id]
-        spike_indices_abs = spike_vector_to_indices(spike_vector2, self.unit_ids, absolute_index=True)
-        spike_indices = spike_vector_to_indices(spike_vector2, self.unit_ids)
+        spike_indices_abs = spike_indices_by_segment(self.spikes, self.unit_ids, num_seg)
+        if num_seg == 1:
+            # with one segment, segment-relative and absolute indices are the same
+            spike_indices = spike_indices_abs
+        else:
+            spike_indices = spike_vector_to_indices(spike_vector2, self.unit_ids)
         # this is flatten
         spike_per_seg = [s.size for s in spike_vector2]
         # dict[unit_id] -> all indices for this unit across segments
         self._spike_index_by_units = {}
         # dict[segment_index][unit_id] -> all indices for this unit for one segment
         self._spike_index_by_segment_and_units = spike_indices_abs
+        if num_seg == 1:
+            self._spike_index_by_units = dict(spike_indices[0])
+            return
         for unit_id in self.unit_ids:
             inds = []
             for seg_ind in range(num_seg):
