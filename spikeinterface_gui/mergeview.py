@@ -429,7 +429,7 @@ class MergeView(ViewBase):
         import pandas as pd
         import panel as pn
         import matplotlib.colors as mcolors
-        from .utils_panel import unit_formatter, SelectableTabulator
+        from .utils_panel import make_unit_formatter, SelectableTabulator
 
         pn.extension("tabulator")
         # Create table
@@ -452,6 +452,7 @@ class MergeView(ViewBase):
                     data[label].append(row[label])
 
         df = pd.DataFrame(data=data)
+        unit_formatter = make_unit_formatter()
         formatters = {label: unit_formatter for label in labels if label.startswith("unit_id")}
         skip_sort_columns = [label for label in labels if label.startswith("unit_id")]
         skip_sort_columns.append("group_ids")
