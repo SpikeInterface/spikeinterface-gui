@@ -298,7 +298,7 @@ class PanelMainWindow:
 
 
     def create_main_layout(self):
-        from .utils_panel import KeyboardShortcut, KeyboardShortcuts
+        from .utils_panel import KeyboardShortcut, KeyboardShortcuts, SafeGridStack
 
         pn.extension("gridstack")
 
@@ -330,11 +330,12 @@ class PanelMainWindow:
                     )
                 )
 
-        # Create GridStack layout with resizable regions
-        gs = pn.GridStack(
+        # Zones can be dragged by their grip and resized; SafeGridStack keeps a narrow
+        # browser from collapsing the grid to one column and dropping zones.
+        gs = SafeGridStack(
             sizing_mode='stretch_both',
-            allow_resize=False,
-            allow_drag=False,
+            allow_resize=True,
+            allow_drag=True,
         )
 
         gs = self.make_half_layout(gs, layout_zone, "left")

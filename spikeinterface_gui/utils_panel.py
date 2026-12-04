@@ -746,3 +746,63 @@ class KeyboardShortcuts(ReactComponent):
       return <></>;
     }
     """
+
+
+GRID_GRIP_CSS = """
+.sigui-grip {
+  position: absolute; top: 2px; right: 6px; z-index: 10; padding: 0 6px;
+  font-size: 13px; line-height: 20px; letter-spacing: -2px; color: #9ca3af;
+  cursor: move; user-select: none; border-radius: 4px;
+}
+.sigui-grip:hover { background: #e5e7eb; color: #374151; }
+.grid-stack-item > .ui-resizable-se { z-index: 10; }
+"""
+
+
+class SafeGridStack(pn.GridStack):
+    """A ``pn.GridStack`` whose layout the browser cannot collapse on the server.
+
+    gridstack.js switches to one column whenever the grid is 768 px wide or less, including
+    on first render, and Panel syncs that layout back. ``GridStack._update_objects`` keys
+    the zones by position, so zones that land on the same cell overwrite each other and are
+    dropped, and every later drag or resize raises ``KeyError``.
+
+    Here one-column mode is off, and a layout from the browser that names an unknown zone,
+    would drop one, or would stack them all in one column is ignored. Each zone is moved by
+    a grip in its top-right corner (dragging the tab bar would also switch tabs) and resized
+    from its bottom-right corner.
+    """
+
+    _template = pn.GridStack._template.replace(
+        '<div id="content" class="grid-stack-item-content">',
+        '<div class="sigui-grip" title="Drag to move this zone">⋮⋮</div>\n'
+        '        <div id="content" class="grid-stack-item-content">',
+    )
+    _scripts = {
+        **pn.GridStack._scripts,
+        "render": pn.GridStack._scripts["render"].replace(
+            "margin: 0\n", "margin: 0,\n          disableOneColumnMode: true,\n          handle: '.sigui-grip'\n"
+        ),
+    }
+    _stylesheets = [*pn.GridStack._stylesheets, GRID_GRIP_CSS]
+
+    @param.depends("state", watch=True)
+    def _update_objects(self):
+        zones = {str(id(obj)): obj for obj in self}
+        layout = {}
+        for item in self.state:
+            zone = zones.get(item["id"])
+            if zone is None:
+                return
+            layout[(item["y0"], item["x0"], item["y1"], item["x1"])] = zone
+        one_column = len(layout) > 1 and all(x0 == 0 and x1 == 1 for _, x0, _, x1 in layout)
+        if len(layout) != len(zones) or (self.ncols and self.ncols > 1 and one_column):
+            return
+        self.objects.clear()
+        self.objects.update(layout)
+        self._update_sizing()
+
+
+# Fail at import, not in the browser, if a Panel upgrade changes what SafeGridStack patches.
+assert "disableOneColumnMode" in SafeGridStack._scripts["render"], "Panel's GridStack render script changed"
+assert "sigui-grip" in SafeGridStack._template, "Panel's GridStack template changed"
