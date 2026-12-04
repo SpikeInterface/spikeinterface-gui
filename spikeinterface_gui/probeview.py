@@ -348,7 +348,7 @@ class ProbeView(ViewBase):
     def _panel_make_layout(self):
         import panel as pn
         import bokeh.plotting as bpl
-        from bokeh.models import ColumnDataSource, CustomJS, HoverTool, Label, PanTool, Range1d
+        from bokeh.models import ColumnDataSource, CustomJS, HoverTool, LabelSet, PanTool, Range1d
         from bokeh.events import Tap, PanStart, PanEnd
         from .utils_panel import CustomCircle, _bg_color
 
@@ -377,26 +377,23 @@ class ProbeView(ViewBase):
         self.figure.grid.visible = False
         self.figure.toolbar.logo = None
 
-        # Draw probes
+        # Draw probes: all contacts in one patches glyph (one bokeh model, not one per contact)
         vertices_list, connects_list, contours = self.get_probe_vertices()
+        contact_xs, contact_ys = [], []
         for vertices, connect in zip(vertices_list, connects_list):
-            # Create patches for each contact
             start_idx = 0
             while start_idx < len(vertices):
                 # Find end of current contact (where connect is False or end of array)
                 end_idx = start_idx + 1
                 while end_idx < len(vertices) and connect[end_idx - 1]:
                     end_idx += 1
-
-                # Extract contact vertices
                 contact = vertices[start_idx:end_idx]
                 if len(contact) > 2:  # Need at least 3 points for a patch
-                    xs = contact[:, 0].tolist()
-                    ys = contact[:, 1].tolist()
-                    # Draw both outline and fill
-                    self.figure.patch(xs, ys, line_color="#7FFF00", fill_color="#7F7F0C", fill_alpha=0.1)
-
+                    contact_xs.append(contact[:, 0])
+                    contact_ys.append(contact[:, 1])
                 start_idx = end_idx
+        if contact_xs:
+            self.figure.patches(contact_xs, contact_ys, line_color="#7FFF00", fill_color="#7F7F0C", fill_alpha=0.1)
 
         # Draw probe contours
         for contour in contours:
@@ -449,21 +446,23 @@ class ProbeView(ViewBase):
         hover = HoverTool(renderers=[self.unit_glyphs], tooltips=[("Unit", "@unit_id")])
         self.figure.add_tools(hover)
 
-        # Add channel labels
-        self.channel_labels = []
-        for i, channel_id in enumerate(self.controller.channel_ids):
-            contact_position = self.contact_positions[i, :]
-            label = Label(
-                x=contact_position[0],
-                y=contact_position[1],
-                text=f"{channel_id}",
-                text_color="#FFFFFF",
-                text_font_size="14pt",
-            )
-            if not self.settings["show_channel_id"]:
-                label.visible = False
-            self.figure.add_layout(label)
-            self.channel_labels.append(label)
+        # Add channel labels: one LabelSet for all channels
+        self.channel_labels = LabelSet(
+            x="x",
+            y="y",
+            text="text",
+            source=ColumnDataSource(
+                {
+                    "x": self.contact_positions[:, 0],
+                    "y": self.contact_positions[:, 1],
+                    "text": [str(channel_id) for channel_id in self.controller.channel_ids],
+                }
+            ),
+            text_color="#FFFFFF",
+            text_font_size="14pt",
+            visible=bool(self.settings["show_channel_id"]),
+        )
+        self.figure.add_layout(self.channel_labels)
 
         self._panel_update_unit_glyphs()
 
@@ -589,8 +588,7 @@ class ProbeView(ViewBase):
             self.glyphs_data_source.patch(glyph_patch_dict)
 
         # Channel labels
-        for label in self.channel_labels:
-            label.visible = show_channel_id
+        self.channel_labels.visible = show_channel_id
 
         # Update selection circles
         if circle_update is not None:
