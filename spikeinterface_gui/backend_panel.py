@@ -229,15 +229,24 @@ class PanelMainWindow:
             if view.is_view_visible():
                 view.refresh()
 
+    # built at start even when they are not the first tab of their zone: they affect other views
+    _always_built_views = ("probe", "mainsettings")
+
     def make_views(self, user_settings):
         self.views = {}
         # this contains view layout + settings + compute
         self.view_layouts = {}
+        # views that are not shown yet: built the first time their tab is opened
+        self._deferred_views = {}
+        self._user_settings = user_settings
+        # called as callback(view_name, view) for every view, when it is built
+        self.view_created_callbacks = []
         requested_views = []
         for _, view_names in self.layout_dict.items():
             requested_views.extend(view_names)
         requested_views = set(requested_views)
         possible_class_views = get_all_possible_views()
+        available = {}
         for view_name, view_class in possible_class_views.items():
             if 'panel' not in view_class._supported_backend:
                 continue
@@ -251,50 +260,81 @@ class PanelMainWindow:
 
             if view_name in ("trace", "tracemap") and not self.controller.with_traces:
                 continue
+            available[view_name] = view_class
 
+        # the first available view of each zone is visible at start
+        first_views = set()
+        for view_names in self.layout_dict.values():
+            shown = [name for name in view_names if name in available]
+            if shown:
+                first_views.add(shown[0])
 
-            info = pn.Column(
-                pn.pane.Markdown(view_class._gui_help_txt),
-                scroll=True,
-                sizing_mode="stretch_both"
-            )
+        for view_name, view_class in available.items():
+            if view_name in first_views or view_name in self._always_built_views:
+                self._build_view(view_name, view_class)
+            else:
+                self._deferred_views[view_name] = view_class
+                self.view_layouts[view_name] = pn.Column(sizing_mode="stretch_both")
 
-            if user_settings is not None and view_name != 'mainsettings' and user_settings.get(view_name) is not None:
-                for setting_name, user_setting in user_settings.get(view_name).items():
-                    available_settings = [s["name"] for s in view_class._settings]
-                    if setting_name not in available_settings:
-                        warnings.warn(f"Setting {setting_name} is not a valid setting for View {view_name}. Ignoring setting. Check your settings file.")
-                    else:
-                        settings_index = available_settings.index(setting_name)
-                        view_class._settings[settings_index]["value"] = user_setting
+    def _build_view(self, view_name, view_class):
+        """Create a view and its layout (view + settings + help tabs)."""
+        user_settings = self._user_settings
 
-            view = view_class(controller=self.controller, parent=None, backend='panel')
-            self.views[view_name] = view
+        info = pn.Column(
+            pn.pane.Markdown(view_class._gui_help_txt),
+            scroll=True,
+            sizing_mode="stretch_both"
+        )
 
-            tabs = [("📊", view.layout)]
-            if view_class._settings is not None:
-                # natural height (no stretch_height): the scrolling column below scrolls it
-                settings_param = pn.Param(view.settings._parameterized, name=f"{view_name.capitalize()} settings")
-                view._panel_settings_widget = settings_param
-                if view_class._need_compute:
-                    compute_button = pn.widgets.Button(name="Compute", button_type="primary")
-                    compute_button.on_click(view.compute)
-                    settings = pn.Row(settings_param, compute_button)
+        if user_settings is not None and view_name != 'mainsettings' and user_settings.get(view_name) is not None:
+            for setting_name, user_setting in user_settings.get(view_name).items():
+                available_settings = [s["name"] for s in view_class._settings]
+                if setting_name not in available_settings:
+                    warnings.warn(f"Setting {setting_name} is not a valid setting for View {view_name}. Ignoring setting. Check your settings file.")
                 else:
-                    settings = settings_param
-                # scroll inside the tab: long settings would otherwise overflow the zone, over
-                # the tabs of the zone
-                settings = pn.Column(settings, scroll=True, sizing_mode="stretch_both")
-                tabs.append(("⚙️", settings))
+                    settings_index = available_settings.index(setting_name)
+                    view_class._settings[settings_index]["value"] = user_setting
 
-            tabs.append(("ℹ️", info))
-            view_layout = pn.Tabs(
-                *tabs,
-                sizing_mode="stretch_both",
-                dynamic=True,
-                tabs_location="left",
-            )
+        view = view_class(controller=self.controller, parent=None, backend='panel')
+        self.views[view_name] = view
+
+        tabs = [("📊", view.layout)]
+        if view_class._settings is not None:
+            # natural height (no stretch_height): the scrolling column below scrolls it
+            settings_param = pn.Param(view.settings._parameterized, name=f"{view_name.capitalize()} settings")
+            view._panel_settings_widget = settings_param
+            if view_class._need_compute:
+                compute_button = pn.widgets.Button(name="Compute", button_type="primary")
+                compute_button.on_click(view.compute)
+                settings = pn.Row(settings_param, compute_button)
+            else:
+                settings = settings_param
+            # scroll inside the tab: long settings would otherwise overflow the zone, over
+            # the tabs of the zone
+            settings = pn.Column(settings, scroll=True, sizing_mode="stretch_both")
+            tabs.append(("⚙️", settings))
+
+        tabs.append(("ℹ️", info))
+        view_layout = pn.Tabs(
+            *tabs,
+            sizing_mode="stretch_both",
+            dynamic=True,
+            tabs_location="left",
+        )
+        placeholder = self.view_layouts.get(view_name)
+        if placeholder is None:
             self.view_layouts[view_name] = view_layout
+        else:
+            placeholder[:] = [view_layout]
+        for callback in self.view_created_callbacks:
+            callback(view_name, view)
+        return view
+
+    def get_view(self, view_name):
+        """The view, building it first if its tab was never opened. None if the view is not available."""
+        if view_name in self._deferred_views:
+            self._build_view(view_name, self._deferred_views.pop(view_name))
+        return self.views.get(view_name)
 
 
     def create_main_layout(self):
@@ -414,7 +454,9 @@ class PanelMainWindow:
         objects = event.obj.objects
         for i, (view_name, content) in enumerate(zip(tab_names, objects)):
             visible = (i == active)
-            view = self.views[view_name]
+            view = self.get_view(view_name) if visible else self.views.get(view_name)
+            if view is None:
+                continue
             view._panel_view_is_visible = visible
             if visible:
                 # Refresh the view if it is visible
@@ -447,12 +489,12 @@ class PanelMainWindow:
         curation_data : dict
             The external curation data to be set.
         """
-        if "curation" not in self.views:
+        curation_view = self.get_view("curation")
+        if curation_view is None:
             return
 
         from .utils_panel import schedule_curation_change
 
-        curation_view = self.views["curation"]
 
         # scheduled like the other curation changes, so it is not interleaved with them
         def _apply():
