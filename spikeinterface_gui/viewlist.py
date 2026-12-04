@@ -1,3 +1,4 @@
+import functools
 import importlib.metadata
 
 from .unitlistview import UnitListView
@@ -41,6 +42,19 @@ builtin_views = [
     CompareLabelsView, CompareMetricsView,
 ]
 
+@functools.cache
+def _plugin_views():
+    """Plugin view classes, keyed by entry point name. Scanning entry points takes ~0.4 s, so do it once."""
+    views = {}
+    for ep in importlib.metadata.entry_points(group="spikeinterface_gui.views"):
+        try:
+            views[ep.name] = ep.load()
+        except Exception as e:
+            # Log but don't crash if a plugin fails to load
+            print(f"Warning: Failed to load plugin view '{ep.name}': {e}")
+    return views
+
+
 def get_all_possible_views():
     """
     Get all possible view classes, including built-in and plugin views.
@@ -54,14 +68,5 @@ def get_all_possible_views():
     possible_class_views = {}
     for view in builtin_views:
         possible_class_views[view.id] = view
-    # Load plugin views
-    eps = importlib.metadata.entry_points(group="spikeinterface_gui.views")
-    for ep in eps:
-        try:
-            view_class = ep.load()
-            possible_class_views[ep.name] = view_class
-        except Exception as e:
-            # Log but don't crash if a plugin fails to load
-            print(f"Warning: Failed to load plugin view '{ep.name}': {e}")
-
+    possible_class_views.update(_plugin_views())
     return possible_class_views
