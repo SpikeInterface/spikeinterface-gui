@@ -3,6 +3,31 @@
 Release Notes
 =============
 
+.. _release0.15.1:
+
+0.15.1
+------
+
+*Release date: December 18th, 2026*
+
+New features
+~~~~~~~~~~~~
+
+* Add 'Upload' and 'Clear' buttons for curation (PR #300)
+* Add custom `OverflowToolBar` to deal with many buttons (PR #302)
+
+Bug fixes
+~~~~~~~~~
+
+* Fix lazy read of spike vector in desktop mode (PR #299)
+* Fix web mode leaking every closed session's window (PR #291)
+* Size panel table columns like their tables (PR #297)
+
+Performance
+~~~~~~~~~~~
+
+* Batch probe-view glyphs and scan plugin entry points once (PR #296)
+
 .. _release0.15.0:
 
 0.15.0

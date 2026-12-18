@@ -1,10 +1,10 @@
 [project]
 name = "spikeinterface-gui"
-version = '0.15.0'
+version = '0.15.1'
 authors = [
   { name="Samuel Garcia", email="sam.garcia.die@gmail.com" },
   { name="Alessio Buccino", email="alessiop.buccino@gmail.com" },
-  { name="Chris Halcrow", email="chalcrow@ed.ac.uk" },
+  { name="Chris Halcrow", email="c.halcrow@ucl.ac.uk" },
 ]
 
 description = "GUI for SpikeInterface"
