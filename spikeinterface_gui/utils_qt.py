@@ -797,8 +797,8 @@ class OverflowToolBar(QT.QWidget):
         popup = self._popup = QT.QFrame(self, QT.Qt.Popup)
         popup.setFrameShape(QT.QFrame.StyledPanel)
         layout = QT.QVBoxLayout(popup)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(self.spacing)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setSpacing(3 * self.spacing)
         self._popup_connections = []
         for w in items:
             layout.addWidget(w, alignment=QT.Qt.AlignLeft)
