@@ -755,7 +755,6 @@ GRID_GRIP_CSS = """
   cursor: move; user-select: none; border-radius: 4px;
 }
 .sigui-grip:hover { background: #e5e7eb; color: #374151; }
-.grid-stack-item > .ui-resizable-se { z-index: 10; }
 """
 
 
@@ -765,12 +764,11 @@ class SafeGridStack(pn.GridStack):
     gridstack.js switches to one column whenever the grid is 768 px wide or less, including
     on first render, and Panel syncs that layout back. ``GridStack._update_objects`` keys
     the zones by position, so zones that land on the same cell overwrite each other and are
-    dropped, and every later drag or resize raises ``KeyError``.
+    dropped, and every later drag raises ``KeyError``.
 
     Here one-column mode is off, and a layout from the browser that names an unknown zone,
     would drop one, or would stack them all in one column is ignored. Each zone is moved by
-    a grip in its top-right corner (dragging the tab bar would also switch tabs) and resized
-    from its bottom-right corner.
+    a grip in its top-right corner (dragging the tab bar would also switch tabs).
     """
 
     _template = pn.GridStack._template.replace(

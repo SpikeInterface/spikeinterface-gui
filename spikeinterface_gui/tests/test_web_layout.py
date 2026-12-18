@@ -22,7 +22,7 @@ def test_web_layout_keeps_every_zone(analyzer_folder):
     win = run_mainwindow(analyzer, mode="web", start_app=False, panel_window_servable=False)
     grid = win.main_layout[0]
     assert isinstance(grid, SafeGridStack)
-    assert grid.allow_drag and grid.allow_resize
+    assert grid.allow_drag and not grid.allow_resize
     zones = list(grid.objects.values())
     assert len(zones) == len(win.all_tabs) > 1
     cells = list(grid.objects)

@@ -330,11 +330,11 @@ class PanelMainWindow:
                     )
                 )
 
-        # Zones can be dragged by their grip and resized; SafeGridStack keeps a narrow
-        # browser from collapsing the grid to one column and dropping zones.
+        # Zones can be dragged by their grip; SafeGridStack keeps a narrow browser from
+        # collapsing the grid to one column and dropping zones.
         gs = SafeGridStack(
             sizing_mode='stretch_both',
-            allow_resize=True,
+            allow_resize=False,
             allow_drag=True,
         )
 
