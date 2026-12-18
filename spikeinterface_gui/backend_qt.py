@@ -409,6 +409,12 @@ class ViewWidget(QT.QWidget):
 
         tb.setStyleSheet(qt_style)
 
+        but = QT.QPushButton('?')
+        tb.addWidget(but)
+        but.clicked.connect(self.open_help)
+        tooltip_html = markdown.markdown(view_class._gui_help_txt)
+        but.setToolTip(tooltip_html)
+
         if view_class._settings is not None:
             but = QT.QPushButton('⚙ settings')
             tb.addWidget(but)
@@ -424,12 +430,6 @@ class ViewWidget(QT.QWidget):
         tb.addWidget(but)
         but.clicked.connect(self.refresh)
         
-        but = QT.QPushButton('?')
-        tb.addWidget(but)
-        but.clicked.connect(self.open_help)
-        tooltip_html = markdown.markdown(view_class._gui_help_txt)
-        but.setToolTip(tooltip_html)
-
         add_stretch_to_qtoolbar(tb)
 
         self.tb = tb
