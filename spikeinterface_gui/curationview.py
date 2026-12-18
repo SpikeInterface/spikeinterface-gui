@@ -65,7 +65,7 @@ class CurationView(ViewBase):
         self.notify_spike_selection_changed()
 
     def on_manual_curation_updated(self):
-            self.refresh()
+        self.refresh()
 
     def apply_curation_to_analyzer(self):
         with self.busy_cursor():

@@ -12,7 +12,7 @@ from .viewlist import get_all_possible_views
 from .layout_presets import get_layout_description
 from .utils_global import fill_unnecessary_space, get_present_zones_in_half_of_layout
 
-from .utils_qt import qt_style, add_stretch_to_qtoolbar
+from .utils_qt import qt_style, add_stretch_to_qtoolbar, ViewToolBar
 
 # Used by views to emit/trigger signals
 class SignalNotifier(QT.QObject):
@@ -404,7 +404,7 @@ class ViewWidget(QT.QWidget):
         self.layout.setContentsMargins(4,4,4,4)
         self.layout.setSpacing(4)
 
-        tb = self.view_toolbar = QT.QToolBar()
+        tb = self.view_toolbar = ViewToolBar()
         self.layout.addWidget(self.view_toolbar)
 
         tb.setStyleSheet(qt_style)

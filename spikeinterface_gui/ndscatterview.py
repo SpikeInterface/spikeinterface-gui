@@ -274,12 +274,12 @@ class NDScatterView(ViewBase):
     def _qt_make_layout(self):
         from .myqt import QT
         import pyqtgraph as pg
-        from .utils_qt import ViewBoxHandlingLassoAndGain, add_stretch_to_qtoolbar, qt_style
+        from .utils_qt import ViewBoxHandlingLassoAndGain, add_stretch_to_qtoolbar, qt_style, ViewToolBar
 
         self.layout = QT.QVBoxLayout()
 
         # Row 2 toolbar (Row 1 is the ViewWidget toolbar with settings/refresh/?)
-        tb = QT.QToolBar()
+        tb = ViewToolBar()
         tb.setStyleSheet(qt_style)
         self.layout.addWidget(tb)
 

@@ -9,7 +9,6 @@ import numpy as np
 qt_style = """
 QPushButton {
     min-width: 30px;
-    max-width: 70px;
     min-height: 20px;
     max-height: 20px;
 
@@ -40,6 +39,23 @@ QSpinBox{
 }
 
 """
+
+
+class ViewToolBar(QT.QToolBar):
+    """QToolBar whose buttons keep their natural width: when the dock is too narrow, the ones
+    that do not fit go to the toolbar's "»" overflow menu instead of having their text squeezed."""
+
+    def showEvent(self, event):
+        # done on show, not in addWidget: re-polishing (e.g. when the toolbar gets a new parent)
+        # re-applies the stylesheet min-width and would override it
+        for action in self.actions():
+            widget = self.widgetForAction(action)
+            if isinstance(widget, QT.QAbstractButton):
+                # text width + padding, not sizeHint: Qt's push button hint has an 80 px floor
+                widget.setMinimumWidth(widget.fontMetrics().horizontalAdvance(widget.text()) + 16)
+            elif isinstance(widget, QT.QComboBox):
+                widget.setMinimumWidth(widget.sizeHint().width())
+        super().showEvent(event)
 
 
 def add_stretch_to_qtoolbar(tb):
