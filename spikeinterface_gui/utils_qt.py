@@ -8,8 +8,7 @@ import numpy as np
 
 qt_style = """
 QPushButton {
-    min-width: 30px;
-    max-width: 70px;
+
     min-height: 20px;
     max-height: 20px;
 
@@ -645,3 +644,189 @@ if __name__=='__main__':
     dialog = ParamDialog(params, title = 'yep')
     dialog.exec_()
     print(dialog.get())
+
+
+class OverflowToolBar(QT.QWidget):
+    """
+    Single-row replacement for the QToolBar used by the views (same addWidget /
+    addSeparator API).
+
+    Widgets are always shown at their natural size, never squashed. Widgets that
+    do not fit are hidden and a "»" button appears; clicking it opens a popup
+    holding the hidden widgets themselves, so buttons, combo boxes, spin boxes...
+    all keep working from the popup. Widgets with an Expanding horizontal size
+    policy (the spacer from `add_stretch_to_qtoolbar`) share the leftover width.
+    """
+
+    spacing = 4
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._widgets = []  # in display order
+        self._overflow = []  # widgets that did not fit at the last layout
+        self._popup = None
+        self.setSizePolicy(QT.QSizePolicy.Ignored, QT.QSizePolicy.Fixed)
+        self._ext_button = QT.QToolButton(self)
+        self._ext_button.setText("»")
+        self._ext_button.setAutoRaise(True)
+        self._ext_button.setToolTip("More")
+        self._ext_button.clicked.connect(self._show_popup)
+        self._ext_button.hide()
+
+    # QToolBar-like API
+    def addWidget(self, widget):
+        widget.setParent(self)
+        widget.show()
+        self._widgets.append(widget)
+        self.updateGeometry()
+        self._relayout()
+        return widget
+
+    def addSeparator(self):
+        sep = QT.QFrame()
+        sep.setFrameShape(QT.QFrame.VLine)
+        sep.setFrameShadow(QT.QFrame.Sunken)
+        sep.setFixedSize(6, 20)
+        return self.addWidget(sep)
+
+    # sizing
+    @staticmethod
+    def _natural_size(widget):
+        hint = widget.sizeHint().expandedTo(QT.QSize(0, 0))
+        if isinstance(widget, QT.QPushButton) and widget.icon().isNull():
+            # Most styles make push buttons at least ~80px wide: size them to their
+            # text plus the padding the current style needs around it instead
+            text_width = widget.fontMetrics().horizontalAdvance(widget.text())
+            hint.setWidth(text_width + OverflowToolBar._button_padding(widget))
+        return hint.expandedTo(widget.minimumSize()).boundedTo(widget.maximumSize())
+
+    @staticmethod
+    def _button_padding(widget):
+        # Ask the style how much width it adds around a push button's text (bezel,
+        # margins, frame): ~30px for macOS, ~18px for Fusion. Measured on a wide
+        # probe so the style's minimum button width does not get in the way, and on
+        # the application style, which the stylesheet's max-width does not affect.
+        opt = QT.QStyleOptionButton()
+        opt.initFrom(widget)
+        opt.text = widget.text()
+        probe = 1000
+        content = QT.QSize(probe, widget.fontMetrics().height())
+        size = QT.QApplication.style().sizeFromContents(QT.QStyle.CT_PushButton, opt, content, widget)
+        return max(size.width() - probe, 0)
+
+    @staticmethod
+    def _is_expanding(widget):
+        return widget.sizePolicy().horizontalPolicy() in (
+            QT.QSizePolicy.Expanding, QT.QSizePolicy.MinimumExpanding, QT.QSizePolicy.Ignored
+        )
+
+    @staticmethod
+    def _is_filler(widget):
+        # spacers and separators: pointless at the edge of the row or in the popup
+        return isinstance(widget, QT.QFrame) and widget.frameShape() == QT.QFrame.VLine or (
+            type(widget) is QT.QWidget
+        )
+
+    def _managed(self):
+        # skip widgets a view has hidden on purpose (but not the ones we hid)
+        return [w for w in self._widgets if not w.isHidden() or w in self._overflow]
+
+    def sizeHint(self):
+        sizes = [self._natural_size(w) for w in self._managed()]
+        width = sum(s.width() for s in sizes) + self.spacing * max(len(sizes) - 1, 0)
+        height = max([s.height() for s in sizes] + [self._ext_button.sizeHint().height()])
+        return QT.QSize(width, height)
+
+    def minimumSizeHint(self):
+        return QT.QSize(self._ext_button.sizeHint().width(), self.sizeHint().height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._relayout()
+
+    def _relayout(self):
+        if self._popup is not None:
+            return  # widgets are in the popup, relayout when it closes
+        widgets = self._managed()
+        sizes = {w: self._natural_size(w) for w in widgets}
+        height = self.height()
+        total = sum(s.width() for s in sizes.values()) + self.spacing * max(len(widgets) - 1, 0)
+
+        if total <= self.width():
+            shown, overflow = widgets, []
+        else:
+            # keep widgets in order until the "»" button would not fit
+            room = self.width() - self._ext_button.sizeHint().width() - self.spacing
+            shown, overflow, used = [], [], 0
+            for i, w in enumerate(widgets):
+                needed = sizes[w].width() + (self.spacing if shown else 0)
+                if used + needed > room:
+                    overflow = widgets[i:]
+                    break
+                shown.append(w)
+                used += needed
+            while shown and self._is_filler(shown[-1]):
+                overflow.insert(0, shown.pop())
+
+        self._overflow = overflow
+        for w in overflow:
+            w.hide()
+
+        used = sum(sizes[w].width() for w in shown) + self.spacing * max(len(shown) - 1, 0)
+        n_expanding = sum(self._is_expanding(w) for w in shown) if not overflow else 0
+        extra = (self.width() - used) // n_expanding if n_expanding else 0
+        x = 0
+        for w in shown:
+            size = sizes[w]
+            width = size.width() + (extra if self._is_expanding(w) else 0)
+            w.setGeometry(x, (height - size.height()) // 2, width, size.height())
+            w.show()
+            x += width + self.spacing
+
+        self._ext_button.setVisible(bool(overflow))
+        if overflow:
+            ext = self._ext_button.sizeHint()
+            self._ext_button.setGeometry(self.width() - ext.width(), (height - ext.height()) // 2, ext.width(), ext.height())
+            self._ext_button.raise_()
+
+    # overflow popup
+    def _show_popup(self):
+        items = [w for w in self._overflow if not self._is_filler(w)]
+        if not items:
+            return
+        popup = self._popup = QT.QFrame(self, QT.Qt.Popup)
+        popup.setFrameShape(QT.QFrame.StyledPanel)
+        layout = QT.QVBoxLayout(popup)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(self.spacing)
+        self._popup_connections = []
+        for w in items:
+            layout.addWidget(w, alignment=QT.Qt.AlignLeft)
+            w.show()
+            if isinstance(w, QT.QPushButton):
+                # behave like a menu: clicking a button closes the popup
+                w.clicked.connect(popup.close)
+                self._popup_connections.append(w)
+        popup.installEventFilter(self)
+        popup.adjustSize()
+        # open below the "»" button, right-aligned with it
+        anchor = self._ext_button.mapToGlobal(QT.QPoint(self._ext_button.width(), self._ext_button.height()))
+        popup.move(anchor.x() - popup.width(), anchor.y())
+        popup.show()
+
+    def eventFilter(self, obj, event):
+        if obj is self._popup and event.type() == QT.QEvent.Hide:
+            QT.QTimer.singleShot(0, self._restore_from_popup)
+        return False
+
+    def _restore_from_popup(self):
+        popup, self._popup = self._popup, None
+        if popup is None:
+            return
+        for w in self._popup_connections:
+            w.clicked.disconnect(popup.close)
+        self._popup_connections = []
+        for w in self._overflow:
+            w.setParent(self)  # back into the toolbar (setParent hides it)
+        popup.deleteLater()
+        self._relayout()
