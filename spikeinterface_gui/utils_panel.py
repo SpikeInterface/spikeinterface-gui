@@ -443,9 +443,10 @@ class SelectableTabulator(pn.viewable.Viewer):
         # trigger a first refresh to ensure correct formatters/editors/frozen_columns
         self.refresh_tabulator_settings()
 
+        # Follow the table: a Column narrower than its child makes Panel override it and warn.
         self._layout = pn.Column(
             *components,
-            sizing_mode="stretch_width"
+            sizing_mode="stretch_both" if self.tabulator.sizing_mode == "stretch_both" else "stretch_width",
         )
 
     @property

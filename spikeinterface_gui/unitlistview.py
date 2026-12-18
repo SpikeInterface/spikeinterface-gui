@@ -622,7 +622,7 @@ class UnitListView(ViewBase):
                     self.info_text,
                 ),
                 buttons,
-                sizing_mode="stretch_width",
+                sizing_mode="stretch_both",
             )
 
             self.layout.append(self.table)
