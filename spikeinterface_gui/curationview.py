@@ -136,9 +136,11 @@ class CurationView(ViewBase):
         but.clicked.connect(self._qt_export_json)
         tb.addWidget(but)
 
-        but = QT.QPushButton("Upload")
-        but.clicked.connect(self._qt_upload_json)
-        tb.addWidget(but)
+        # Upload is only available in "normal" curation
+        if not self.controller.iterative_curation:
+            but = QT.QPushButton("Upload")
+            but.clicked.connect(self._qt_upload_json)
+            tb.addWidget(but)
 
         but = QT.QPushButton("Clear")
         but.clicked.connect(self._on_clear_clicked)
@@ -470,18 +472,20 @@ class CurationView(ViewBase):
         )
         save_buttons.append(download_button)
 
-        # The native file button text can't be changed: overlay an invisible FileInput on a normal button
-        upload_label = pn.widgets.Button(name="Upload", button_type="primary", margin=0, **button_sizes)
-        upload_button = pn.widgets.FileInput(
-            accept=".json",
-            styles={"position": "absolute", "top": "0", "left": "0", "opacity": "0", "cursor": "pointer"},
-            margin=0,
-            **button_sizes,
-        )
-        upload_button.param.watch(self._panel_upload_curation, "value")
-        save_buttons.append(
-            pn.Column(upload_label, upload_button, margin=(5, 10), **button_sizes, styles={"position": "relative"})
-        )
+        # Upload is only available in "normal" curation
+        if not self.controller.iterative_curation:
+            # The native file button text can't be changed: overlay an invisible FileInput on a normal button
+            upload_label = pn.widgets.Button(name="Upload", button_type="primary", margin=0, **button_sizes)
+            upload_button = pn.widgets.FileInput(
+                accept=".json",
+                styles={"position": "absolute", "top": "0", "left": "0", "opacity": "0", "cursor": "pointer"},
+                margin=0,
+                **button_sizes,
+            )
+            upload_button.param.watch(self._panel_upload_curation, "value")
+            save_buttons.append(
+                pn.Column(upload_label, upload_button, margin=(5, 10), **button_sizes, styles={"position": "relative"})
+            )
 
         clear_button = pn.widgets.Button(name="Clear", button_type="danger", **button_sizes)
         clear_button.on_click(lambda event: self._on_clear_clicked())
