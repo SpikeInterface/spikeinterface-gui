@@ -65,7 +65,33 @@ class CurationView(ViewBase):
         self.notify_spike_selection_changed()
 
     def on_manual_curation_updated(self):
-            self.refresh()
+        self.refresh()
+
+    def upload_curation(self, json_text):
+        """Validate a curation json (spikeinterface Curation model) and load it."""
+        import json
+
+        self.controller.set_curation_data(json.loads(json_text))  # validates with Curation
+        self.notify_manual_curation_updated()
+        self.controller.current_curation_saved = True
+        self.refresh()
+
+    def _on_clear_clicked(self):
+        from .utils_panel import schedule_curation_change
+
+        run = schedule_curation_change if self.backend == "panel" else (lambda f: f())
+        self.continue_from_user(
+            "This will remove all merges, splits, deleted units and labels. Continue?",
+            run, self.clear_curation,
+        )
+
+    def clear_curation(self):
+        """Reset the curation to empty, keeping the label definitions."""
+        label_definitions = self.controller.curation_data.get("label_definitions")
+        self.controller.set_curation_data({"label_definitions": label_definitions} if label_definitions else {})
+        self.notify_manual_curation_updated()
+        self.controller.current_curation_saved = False
+        self.refresh()
 
     def apply_curation_to_analyzer(self):
         with self.busy_cursor():
@@ -94,7 +120,7 @@ class CurationView(ViewBase):
 
         tb = self.qt_widget.view_toolbar
         if self.controller.curation_callback is not None:
-            but = QT.QPushButton("Save curation")
+            but = QT.QPushButton("Save")
             tb.addWidget(but)
             but.clicked.connect(self.controller.save_curation_callback)
 
@@ -106,8 +132,18 @@ class CurationView(ViewBase):
             tb.addWidget(but_restore)
             but_restore.clicked.connect(self.restore_original_analyzer)
 
-        but = QT.QPushButton("Export JSON")
+        but = QT.QPushButton("Export")
         but.clicked.connect(self._qt_export_json)
+        tb.addWidget(but)
+
+        # Upload is only available in "normal" curation
+        if not self.controller.iterative_curation:
+            but = QT.QPushButton("Upload")
+            but.clicked.connect(self._qt_upload_json)
+            tb.addWidget(but)
+
+        but = QT.QPushButton("Clear")
+        but.clicked.connect(self._on_clear_clicked)
         tb.addWidget(but)
 
         h = QT.QHBoxLayout()
@@ -306,6 +342,17 @@ class CurationView(ViewBase):
     def _qt_on_unit_visibility_changed(self):
         self._qt_clear_selection()
 
+    def _qt_upload_json(self):
+        from .myqt import QT
+
+        fname, _ = QT.QFileDialog.getOpenFileName(self.qt_widget, "Upload curation", "", "JSON (*.json)")
+        if not fname:
+            return
+        try:
+            self.upload_curation(Path(fname).read_text())
+        except Exception as e:
+            self.warning(f"Invalid curation file: {e}")
+
     def _qt_export_json(self):
         from .myqt import QT
 
@@ -391,7 +438,7 @@ class CurationView(ViewBase):
         # Create buttons
 
         save_buttons = []
-
+        button_sizes = dict(height=30, width=100)
         if self.controller.iterative_curation:
             apply_button = pn.widgets.Button(
                 name="Apply curation",
@@ -403,48 +450,63 @@ class CurationView(ViewBase):
             restore_original = pn.widgets.Button(
                 name="Restore original",
                 button_type="primary",
-                height=30
+                **button_sizes
             )
             restore_original.on_click(self._panel_restore_original_analyzer)
             save_buttons.append(restore_original)
 
         if self.controller.curation_callback is not None:
-            save_button_name = "Save curation"
+            save_button_name = "Save"
             save_button_callback = self._panel_save_curation_callback
             save_button = pn.widgets.Button(
                 name=save_button_name,
                 button_type="primary",
-                height=30
+                **button_sizes
             )
             save_button.on_click(save_button_callback)
             save_buttons.append(save_button)
             
 
         download_button = pn.widgets.FileDownload(
-            button_type="primary", filename="curation.json", callback=self._panel_generate_json, height=30
+            label="Download", button_type="primary", filename="curation.json", callback=self._panel_generate_json, **button_sizes
         )
         save_buttons.append(download_button)
 
-        restore_button = pn.widgets.Button(name="Restore", button_type="primary", height=30)
+        # Upload is only available in "normal" curation
+        if not self.controller.iterative_curation:
+            # The native file button text can't be changed: overlay an invisible FileInput on a normal button
+            upload_label = pn.widgets.Button(name="Upload", button_type="primary", margin=0, **button_sizes)
+            upload_button = pn.widgets.FileInput(
+                accept=".json",
+                styles={"position": "absolute", "top": "0", "left": "0", "opacity": "0", "cursor": "pointer"},
+                margin=0,
+                **button_sizes,
+            )
+            upload_button.param.watch(self._panel_upload_curation, "value")
+            save_buttons.append(
+                pn.Column(upload_label, upload_button, margin=(5, 10), **button_sizes, styles={"position": "relative"})
+            )
+
+        clear_button = pn.widgets.Button(name="Clear", button_type="danger", **button_sizes)
+        clear_button.on_click(lambda event: self._on_clear_clicked())
+        save_buttons.append(clear_button)
+
+        restore_button = pn.widgets.Button(name="Restore", button_type="primary", **button_sizes)
         restore_button.on_click(self._panel_restore_units)
 
-        remove_merge_button = pn.widgets.Button(name="Unmerge", button_type="primary", height=30)
+        remove_merge_button = pn.widgets.Button(name="Unmerge", button_type="primary", **button_sizes)
         remove_merge_button.on_click(self._panel_unmerge)
 
-        remove_split_button = pn.widgets.Button(name="Unsplit", button_type="primary", height=30)
+        remove_split_button = pn.widgets.Button(name="Unsplit", button_type="primary", **button_sizes)
         remove_split_button.on_click(self._panel_unsplit)
 
         # Create layout
-        buttons_save = pn.Row(
+        buttons_save_row = pn.Row(
             *save_buttons,
             sizing_mode="stretch_width",
         )
-        save_sections = pn.Column(
-            buttons_save,
-            sizing_mode="stretch_width",
-        )
 
-        buttons_curate = pn.Row(
+        buttons_curate_row = pn.Row(
             restore_button,
             remove_merge_button,
             remove_split_button,
@@ -461,9 +523,9 @@ class CurationView(ViewBase):
         shortcuts_component.on_msg(self._panel_handle_shortcut)
 
         # Create main layout with proper sizing
-        sections = pn.Row(self.table_delete, self.table_merge, self.table_split, sizing_mode="stretch_width")
+        tables = pn.Row(self.table_delete, self.table_merge, self.table_split, sizing_mode="stretch_width")
         self.layout = pn.Column(
-            save_sections, buttons_curate, sections, shortcuts_component, scroll=True, sizing_mode="stretch_both"
+            buttons_save_row, buttons_curate_row, tables, shortcuts_component, scroll=True, sizing_mode="stretch_both"
         )
 
     def _panel_refresh(self):
@@ -575,6 +637,20 @@ class CurationView(ViewBase):
         def _apply():
             self.controller.save_curation_callback()
             self.refresh()
+
+        schedule_curation_change(_apply)
+
+    def _panel_upload_curation(self, event):
+        from .utils_panel import schedule_curation_change
+
+        if event.new is None:
+            return
+
+        def _apply():
+            try:
+                self.upload_curation(event.new.decode())
+            except Exception as e:
+                self.warning(f"Invalid curation file: {e}")
 
         schedule_curation_change(_apply)
 
