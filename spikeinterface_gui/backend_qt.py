@@ -12,7 +12,7 @@ from .viewlist import get_all_possible_views
 from .layout_presets import get_layout_description
 from .utils_global import fill_unnecessary_space, get_present_zones_in_half_of_layout
 
-from .utils_qt import qt_style, add_stretch_to_qtoolbar
+from .utils_qt import qt_style, add_stretch_to_qtoolbar, OverflowToolBar
 
 # Used by views to emit/trigger signals
 class SignalNotifier(QT.QObject):
@@ -404,10 +404,16 @@ class ViewWidget(QT.QWidget):
         self.layout.setContentsMargins(4,4,4,4)
         self.layout.setSpacing(4)
 
-        tb = self.view_toolbar = QT.QToolBar()
+        tb = self.view_toolbar = OverflowToolBar()
         self.layout.addWidget(self.view_toolbar)
 
         tb.setStyleSheet(qt_style)
+
+        but = QT.QPushButton('?')
+        tb.addWidget(but)
+        but.clicked.connect(self.open_help)
+        tooltip_html = markdown.markdown(view_class._gui_help_txt)
+        but.setToolTip(tooltip_html)
 
         if view_class._settings is not None:
             but = QT.QPushButton('⚙ settings')
@@ -424,12 +430,6 @@ class ViewWidget(QT.QWidget):
         tb.addWidget(but)
         but.clicked.connect(self.refresh)
         
-        but = QT.QPushButton('?')
-        tb.addWidget(but)
-        but.clicked.connect(self.open_help)
-        tooltip_html = markdown.markdown(view_class._gui_help_txt)
-        but.setToolTip(tooltip_html)
-
         add_stretch_to_qtoolbar(tb)
 
         self.tb = tb
