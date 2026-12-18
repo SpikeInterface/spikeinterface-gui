@@ -65,7 +65,7 @@ class CurationView(ViewBase):
         self.notify_spike_selection_changed()
 
     def on_manual_curation_updated(self):
-            self.refresh()
+        self.refresh()
 
     def upload_curation(self, json_text):
         """Validate a curation json (spikeinterface Curation model) and load it."""
