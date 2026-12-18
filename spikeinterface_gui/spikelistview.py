@@ -21,6 +21,12 @@ def get_qt_spike_model():
             # self.refresh_colors()
             
             self.visible_ind = self.controller.get_indices_spike_visible()
+            self._read_visible_spikes()
+
+        def _read_visible_spikes(self):
+            # read the visible rows once: on a lazy (zarr) spike vector, a per-cell spikes[i] is a remote chunk read
+            spikes = self.controller.spikes
+            self.visible_spikes = spikes[self.visible_ind] if self.visible_ind.size > 0 else spikes[:0]
         
         def columnCount(self , parentIndex):
             return len(self.columns)
@@ -52,7 +58,7 @@ def get_qt_spike_model():
             row = index.row()
             
             abs_ind = self.visible_ind[row]
-            spike = self.controller.spikes[abs_ind]
+            spike = self.visible_spikes[row]
             channel_index = self.controller._ext_channel_inds[spike['unit_index']]
             rand_selected = int(abs_ind) in self.controller._random_spikes_set
             unit_id = self.controller.unit_ids[spike['unit_index']]
@@ -102,10 +108,12 @@ def get_qt_spike_model():
         
         def refresh(self):
             self.visible_ind = self.controller.get_indices_spike_visible()
+            self._read_visible_spikes()
             self.layoutChanged.emit()
 
         def clear(self):
-            self.visible_ind = np.array([])
+            self.visible_ind = np.array([], dtype="int64")
+            self._read_visible_spikes()
             self.layoutChanged.emit()
 
     return SpikeModel
