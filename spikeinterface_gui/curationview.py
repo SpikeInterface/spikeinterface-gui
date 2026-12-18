@@ -349,7 +349,7 @@ class CurationView(ViewBase):
         try:
             self.upload_curation(Path(fname).read_text())
         except Exception as e:
-            self.warning(f"Invalid curation file!")
+            self.warning(f"Invalid curation file: {e}")
 
     def _qt_export_json(self):
         from .myqt import QT
