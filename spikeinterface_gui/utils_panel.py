@@ -89,16 +89,13 @@ table_stylesheet = """
 }
 """
 
-unit_formatter = HTMLTemplateFormatter(
-    template="""
+UNIT_FORMATTER_TEMPLATE = """
     <div style="color: <%= value ? value.color : '#ffffff' %>;">
         <%= value && value.shape === 'square' ? '■' : '●' %> <%= value ? value.id : '' %><%= value && value.n !== undefined ? ' n=' + value.n : '' %>
     </div>
 """
-)
 
-spike_formatter = HTMLTemplateFormatter(
-        template="""
+SPIKE_FORMATTER_TEMPLATE = """
         <div style="background-color: <%= value ? value.color : 'transparent' %>; 
                     padding: 2px 5px;
                     border-radius: 3px;
@@ -107,7 +104,17 @@ spike_formatter = HTMLTemplateFormatter(
             <%= value ? value.id : '' %>
         </div>
     """
-    )
+
+
+# Formatters are built per table, never shared: Tabulator registers a callback on every formatter it
+# receives, so a module-level instance would keep each table (and its view and Controller) alive for the
+# life of the process, leaking one whole window per web session.
+def make_unit_formatter():
+    return HTMLTemplateFormatter(template=UNIT_FORMATTER_TEMPLATE)
+
+
+def make_spike_formatter():
+    return HTMLTemplateFormatter(template=SPIKE_FORMATTER_TEMPLATE)
 
 # TODO: fix this (maybe using a Tabulator)
 checkbox_formatter_template = """
@@ -436,9 +443,10 @@ class SelectableTabulator(pn.viewable.Viewer):
         # trigger a first refresh to ensure correct formatters/editors/frozen_columns
         self.refresh_tabulator_settings()
 
+        # Follow the table: a Column narrower than its child makes Panel override it and warn.
         self._layout = pn.Column(
             *components,
-            sizing_mode="stretch_width"
+            sizing_mode="stretch_both" if self.tabulator.sizing_mode == "stretch_both" else "stretch_width",
         )
 
     @property

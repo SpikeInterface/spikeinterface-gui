@@ -264,7 +264,7 @@ class CompareUnitListView(ViewBase):
     def _panel_create_table(self):
         import pandas as pd
         import matplotlib.colors as mcolors
-        from .utils_panel import unit_formatter, SelectableTabulator
+        from .utils_panel import make_unit_formatter, SelectableTabulator
 
         rows = self.get_rows()
 
@@ -301,7 +301,7 @@ class CompareUnitListView(ViewBase):
 
         self.table = SelectableTabulator(
             df,
-            formatters={unit1_col: unit_formatter, unit2_col: unit_formatter},
+            formatters={unit1_col: make_unit_formatter(), unit2_col: make_unit_formatter()},
             editors=editors,
             hidden_columns=['_unit_id1', '_unit_id2'],
             sizing_mode="stretch_both",

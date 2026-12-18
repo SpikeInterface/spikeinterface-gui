@@ -488,7 +488,7 @@ class UnitListView(ViewBase):
         import pandas as pd
         import matplotlib.colors as mcolors
         from bokeh.models.widgets.tables import BooleanFormatter, SelectEditor
-        from .utils_panel import unit_formatter, SelectableTabulator
+        from .utils_panel import make_unit_formatter, SelectableTabulator
 
         unit_ids = self.controller.unit_ids
 
@@ -528,7 +528,7 @@ class UnitListView(ViewBase):
             index=unit_ids
         )
         formatters = {
-            "unit_id": unit_formatter,
+            "unit_id": make_unit_formatter(),
             "visible": BooleanFormatter()
         }
         editors = {}
@@ -622,7 +622,7 @@ class UnitListView(ViewBase):
                     self.info_text,
                 ),
                 buttons,
-                sizing_mode="stretch_width",
+                sizing_mode="stretch_both",
             )
 
             self.layout.append(self.table)
