@@ -253,13 +253,13 @@ class SpikeListView(ViewBase):
     def _panel_make_layout(self):
         import panel as pn
         import pandas as pd
-        from .utils_panel import spike_formatter, SelectableTabulator #KeyboardShortcut, KeyboardShortcuts
+        from .utils_panel import make_spike_formatter, SelectableTabulator #KeyboardShortcut, KeyboardShortcuts
 
         # pn.extension('tabulator')
 
         # Configure columns for tabulator
         df = pd.DataFrame(columns=_columns)
-        formatters = {"unit_id": spike_formatter}
+        formatters = {"unit_id": make_spike_formatter()}
 
         # Create tabulator instance
         self.table = SelectableTabulator(
