@@ -23,9 +23,6 @@ class UnitListView(ViewBase):
         elif self.backend == 'panel':
             return self._panel_get_selected_unit_ids()
 
-    def on_manual_curation_updated(self):
-        return self.update_manual_labels()
-
     def update_manual_labels(self):
         if self.backend == 'qt':
             self._qt_full_table_refresh()
